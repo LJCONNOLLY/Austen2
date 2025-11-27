@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jane Austen Word Overlap Analysis</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Georgia', serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f1eb;
+            color: #333;
+        }
+        h1 {
+            text-align: center;
+            color: #5c4033;
+            border-bottom: 2px solid #5c4033;
+            padding-bottom: 10px;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        .stat-card h3 {
+            margin: 0 0 5px 0;
+            font-size: 0.9em;
+            color: #666;
+        }
+        .stat-card .number {
+            font-size: 1.8em;
+            font-weight: bold;
+            color: #5c4033;
+        }
+        .controls {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .controls label {
+            margin-right: 15px;
+        }
+        .controls select, .controls input {
+            padding: 5px 10px;
+            margin-right: 10px;
+        }
+        .word-cloud {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            min-height: 300px;
+            line-height: 2.2;
+            text-align: center;
+        }
+        .word {
+            display: inline-block;
+            margin: 3px 8px;
+            padding: 4px 12px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .word:hover {
+            transform: scale(1.1);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .word.size-1 { font-size: 0.8em; opacity: 0.7; }
+        .word.size-2 { font-size: 1em; opacity: 0.8; }
+        .word.size-3 { font-size: 1.2em; opacity: 0.85; }
+        .word.size-4 { font-size: 1.4em; opacity: 0.9; }
+        .word.size-5 { font-size: 1.6em; opacity: 0.95; }
+        .word.size-6 { font-size: 1.8em; }
+        .table-container {
+            margin-top: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #5c4033;
+            color: white;
+            cursor: pointer;
+        }
+        th:hover {
+            background: #4a3429;
+        }
+        tr:hover {
+            background: #f9f9f9;
+        }
+        .loading {
+            text-align: center;
+            padding: 50px;
+            font-style: italic;
+            color: #666;
+        }
+        .novel-check {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            background: #4CAF50;
+            border-radius: 50%;
+            color: white;
+            text-align: center;
+            line-height: 20px;
+            font-size: 12px;
+        }
+        .novel-x {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            background: #ccc;
+            border-radius: 50%;
+            color: white;
+            text-align: center;
+            line-height: 20px;
+            font-size: 12px;
+        }
+        #tooltip {
+            position: fixed;
+            background: #333;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            max-width: 300px;
+            z-index: 1000;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Jane Austen Word Overlap Analysis</h1>
+
+    <div id="content">
+        <div class="loading">Loading novels and analyzing words...</div>
+    </div>
+
+    <div id="tooltip"></div>
+
+    <script>
+        const novels = [
+            { name: 'Emma', file: 'emma.txt' },
+            { name: 'Mansfield Park', file: 'mansfield.txt' },
+            { name: 'Northanger Abbey', file: 'northanger abbey.txt' },
+            { name: 'Persuasion', file: 'persuasion.txt' },
+            { name: 'Pride and Prejudice', file: 'pride and prejudice.txt' },
+            { name: 'Sense and Sensibility', file: 'sense and sensibility.txt' }
+        ];
+
+        // Common stop words to filter out
+        const stopWords = new Set([
+            'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for',
+            'of', 'with', 'by', 'from', 'as', 'is', 'was', 'are', 'were', 'been',
+            'be', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would',
+            'could', 'should', 'may', 'might', 'must', 'shall', 'can', 'need',
+            'it', 'its', 'this', 'that', 'these', 'those', 'i', 'you', 'he',
+            'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your',
+            'his', 'our', 'their', 'mine', 'yours', 'hers', 'ours', 'theirs',
+            'who', 'whom', 'whose', 'which', 'what', 'where', 'when', 'why', 'how',
+            'all', 'each', 'every', 'both', 'few', 'more', 'most', 'other', 'some',
+            'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too',
+            'very', 's', 't', 'just', 'don', 'now', 'if', 'then', 'there', 'here',
+            'up', 'out', 'about', 'into', 'over', 'after', 'before', 'between',
+            'under', 'again', 'further', 'once', 'during', 'while', 'any', 'being',
+            'am', 'cannot', 'mr', 'mrs', 'miss', 'said', 'much', 'many', 'one',
+            'two', 'well', 'also', 'back', 'even', 'still', 'way', 'take', 'come',
+            'make', 'like', 'know', 'see', 'think', 'go', 'get', 'say', 'made',
+            'went', 'came', 'got', 'knew', 'saw', 'thought', 'could', 'upon', 'ever',
+            'never', 'nothing', 'something', 'anything', 'everything', 'yet', 'though',
+            'however', 'without', 'within', 'among', 'against', 'through', 'always'
+        ]);
+
+        let wordData = {};
+        let novelWordSets = {};
+        let sortOrder = 'count-desc';
+
+        async function loadNovel(novel) {
+            try {
+                const response = await fetch(novel.file);
+                if (!response.ok) throw new Error(`Failed to load ${novel.file}`);
+                const text = await response.text();
+
+                // Extract content between Gutenberg markers
+                const startMarker = /\*\*\* START OF THE PROJECT GUTENBERG EBOOK .+ \*\*\*/;
+                const endMarker = /\*\*\* END OF THE PROJECT GUTENBERG EBOOK/;
+
+                const startMatch = text.match(startMarker);
+                const endMatch = text.match(endMarker);
+
+                let content = text;
+                if (startMatch) {
+                    content = text.substring(startMatch.index + startMatch[0].length);
+                }
+                if (endMatch) {
+                    content = content.substring(0, content.indexOf(endMatch[0]));
+                }
+
+                return content;
+            } catch (error) {
+                console.error(`Error loading ${novel.name}:`, error);
+                return null;
+            }
+        }
+
+        function tokenize(text) {
+            return text.toLowerCase()
+                .replace(/[^a-z\s]/g, ' ')
+                .split(/\s+/)
+                .filter(word => word.length > 3 && !stopWords.has(word));
+        }
+
+        function countWords(words) {
+            const counts = {};
+            for (const word of words) {
+                counts[word] = (counts[word] || 0) + 1;
+            }
+            return counts;
+        }
+
+        async function analyze() {
+            const novelContents = await Promise.all(novels.map(loadNovel));
+
+            const failedNovels = novels.filter((_, i) => novelContents[i] === null);
+            if (failedNovels.length === novels.length) {
+                document.getElementById('content').innerHTML = `
+                    <div class="error">
+                        <strong>Error:</strong> Could not load any novels.
+                        Please serve this file from a local web server (e.g., <code>python -m http.server</code>)
+                        to allow loading the text files.
+                    </div>
+                `;
+                return;
+            }
+
+            // Process each novel
+            const novelWords = {};
+            for (let i = 0; i < novels.length; i++) {
+                if (novelContents[i]) {
+                    const words = tokenize(novelContents[i]);
+                    novelWords[novels[i].name] = countWords(words);
+                    novelWordSets[novels[i].name] = new Set(Object.keys(novelWords[novels[i].name]));
+                }
+            }
+
+            // Find all unique words and their presence in each novel
+            const allWords = new Set();
+            for (const name in novelWords) {
+                for (const word in novelWords[name]) {
+                    allWords.add(word);
+                }
+            }
+
+            // Build word data with counts per novel
+            wordData = {};
+            for (const word of allWords) {
+                wordData[word] = {
+                    word: word,
+                    novels: {},
+                    novelCount: 0,
+                    totalCount: 0
+                };
+                for (const novel of novels) {
+                    if (novelWords[novel.name] && novelWords[novel.name][word]) {
+                        wordData[word].novels[novel.name] = novelWords[novel.name][word];
+                        wordData[word].novelCount++;
+                        wordData[word].totalCount += novelWords[novel.name][word];
+                    }
+                }
+            }
+
+            render();
+        }
+
+        function render() {
+            const minNovels = parseInt(document.getElementById('minNovels')?.value || 6);
+            const minCount = parseInt(document.getElementById('minCount')?.value || 10);
+            const showTable = document.getElementById('showTable')?.checked ?? true;
+
+            // Filter words
+            const filteredWords = Object.values(wordData)
+                .filter(w => w.novelCount >= minNovels && w.totalCount >= minCount);
+
+            // Sort words
+            if (sortOrder === 'count-desc') {
+                filteredWords.sort((a, b) => b.totalCount - a.totalCount);
+            } else if (sortOrder === 'count-asc') {
+                filteredWords.sort((a, b) => a.totalCount - b.totalCount);
+            } else if (sortOrder === 'alpha') {
+                filteredWords.sort((a, b) => a.word.localeCompare(b.word));
+            } else if (sortOrder === 'novels-desc') {
+                filteredWords.sort((a, b) => b.novelCount - a.novelCount || b.totalCount - a.totalCount);
+            }
+
+            // Calculate stats
+            const wordsInAll = Object.values(wordData).filter(w => w.novelCount === 6).length;
+            const wordsIn5 = Object.values(wordData).filter(w => w.novelCount >= 5).length;
+            const totalUniqueWords = Object.keys(wordData).length;
+
+            // Get max count for sizing
+            const maxCount = Math.max(...filteredWords.map(w => w.totalCount));
+
+            // Build HTML
+            let html = `
+                <div class="stats">
+                    <div class="stat-card">
+                        <h3>Words in All 6 Novels</h3>
+                        <div class="number">${wordsInAll.toLocaleString()}</div>
+                    </div>
+                    <div class="stat-card">
+                        <h3>Words in 5+ Novels</h3>
+                        <div class="number">${wordsIn5.toLocaleString()}</div>
+                    </div>
+                    <div class="stat-card">
+                        <h3>Total Unique Words</h3>
+                        <div class="number">${totalUniqueWords.toLocaleString()}</div>
+                    </div>
+                    <div class="stat-card">
+                        <h3>Showing</h3>
+                        <div class="number">${filteredWords.length.toLocaleString()}</div>
+                    </div>
+                </div>
+
+                <div class="controls">
+                    <label>
+                        Min novels:
+                        <select id="minNovels" onchange="render()">
+                            ${[1,2,3,4,5,6].map(n => `<option value="${n}" ${n === minNovels ? 'selected' : ''}>
+                                ${n}${n === 6 ? ' (all)' : '+'}
+                            </option>`).join('')}
+                        </select>
+                    </label>
+                    <label>
+                        Min total count:
+                        <input type="number" id="minCount" value="${minCount}" min="1" max="1000"
+                            style="width: 80px" onchange="render()">
+                    </label>
+                    <label>
+                        Sort by:
+                        <select id="sortOrder" onchange="sortOrder = this.value; render()">
+                            <option value="count-desc" ${sortOrder === 'count-desc' ? 'selected' : ''}>Count (high to low)</option>
+                            <option value="count-asc" ${sortOrder === 'count-asc' ? 'selected' : ''}>Count (low to high)</option>
+                            <option value="novels-desc" ${sortOrder === 'novels-desc' ? 'selected' : ''}>Novel count</option>
+                            <option value="alpha" ${sortOrder === 'alpha' ? 'selected' : ''}>Alphabetical</option>
+                        </select>
+                    </label>
+                    <label>
+                        <input type="checkbox" id="showTable" ${showTable ? 'checked' : ''} onchange="render()">
+                        Show table
+                    </label>
+                </div>
+
+                <div class="word-cloud">
+                    ${filteredWords.slice(0, 200).map(w => {
+                        const sizeClass = Math.min(6, Math.max(1, Math.ceil((w.totalCount / maxCount) * 6)));
+                        return `<span class="word size-${sizeClass}" data-word="${w.word}">${w.word}</span>`;
+                    }).join('')}
+                    ${filteredWords.length > 200 ? `<p style="color: #666; margin-top: 20px;">Showing 200 of ${filteredWords.length} words</p>` : ''}
+                </div>
+            `;
+
+            if (showTable) {
+                html += `
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th onclick="sortOrder='alpha'; render()">Word</th>
+                                    <th onclick="sortOrder='count-desc'; render()">Total Count</th>
+                                    <th onclick="sortOrder='novels-desc'; render()"># Novels</th>
+                                    ${novels.map(n => `<th>${n.name}</th>`).join('')}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${filteredWords.slice(0, 100).map(w => `
+                                    <tr>
+                                        <td><strong>${w.word}</strong></td>
+                                        <td>${w.totalCount.toLocaleString()}</td>
+                                        <td>${w.novelCount}</td>
+                                        ${novels.map(n => `
+                                            <td>${w.novels[n.name] ?
+                                                `<span class="novel-check">&#10003;</span> ${w.novels[n.name]}` :
+                                                '<span class="novel-x">-</span>'}</td>
+                                        `).join('')}
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                        ${filteredWords.length > 100 ? `<p style="padding: 15px; color: #666;">Showing 100 of ${filteredWords.length} words in table</p>` : ''}
+                    </div>
+                `;
+            }
+
+            document.getElementById('content').innerHTML = html;
+
+            // Add tooltip handlers
+            const tooltip = document.getElementById('tooltip');
+            document.querySelectorAll('.word').forEach(el => {
+                el.addEventListener('mouseenter', (e) => {
+                    const word = e.target.dataset.word;
+                    const data = wordData[word];
+                    tooltip.innerHTML = `
+                        <strong>${word}</strong><br>
+                        Total: ${data.totalCount} uses across ${data.novelCount} novels<br>
+                        ${novels.map(n => data.novels[n.name] ?
+                            `${n.name}: ${data.novels[n.name]}` : '').filter(Boolean).join('<br>')}
+                    `;
+                    tooltip.style.opacity = 1;
+                });
+                el.addEventListener('mousemove', (e) => {
+                    tooltip.style.left = (e.clientX + 15) + 'px';
+                    tooltip.style.top = (e.clientY + 15) + 'px';
+                });
+                el.addEventListener('mouseleave', () => {
+                    tooltip.style.opacity = 0;
+                });
+            });
+        }
+
+        // Start analysis when page loads
+        analyze();
+    </script>
+</body>
+</html>
